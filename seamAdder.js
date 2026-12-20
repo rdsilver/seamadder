@@ -1,137 +1,62 @@
-// let total = 0;
-// let count = 0;
-
-function seamAdder() {
-  let shouldRotate = Math.random() > .5;
-  if (shouldRotate)
-    rotateImage();
-
-  img.loadPixels();
-
-  var seam = getSeamIndex();
-
-  // let a = millis();
-  seamRemoveOrAdd(seam);
-  // total += millis() - a;
-  // count++;
-
-  // if (count === 100)
-  //   console.log(total/count);
-
-  if (shouldRotate)
-    rotateImage();
-}
-
-function rotateImage() {
-  img.loadPixels();
-  var newPixelArray = rotatePixelArray(img.pixels,img.width,img.height);
-  img = createImage(img.height, img.width);
-  img.loadPixels();
-  for(var i=0;i<img.pixels.length;i++)
-    img.pixels[i] = newPixelArray[i];
-  img.updatePixels();
-}
-
-
-function getSeamIndex() {
-  var pixelXY = [];
-  var currentX = Math.floor(Math.random() * img.width);
-  var currentY = 0
-  pixelXY.push([currentX, currentY]);
-
-  while(currentY < img.height) {
-    let direction = Math.random();
-
-    if (direction <= .33333)
-      currentX--;
-    else if (direction >= .66666)
-      currentX++;
-
-    pixelXY.push([constrain(currentX, 1, img.width-1), ++currentY]);
+export class SeamAdder {
+  constructor(width, height, pixels, stride) {
+    this.width = width;
+    this.height = height;
+    this.pixels = pixels;
+    this.stride = stride;
+    this.adding = true;
   }
 
-  // Need to convert from pixelXY to rgba 
-  var rgbaIndexes = []
-  for (var i=0;i<pixelXY.length;i++) {
-    var x = pixelXY[i][0];
-    var y = pixelXY[i][1];
-    var index = (x+y*img.width)*4;
-    rgbaIndexes.push(index, index+1, index+2, index+3);
-  }
-
-  return rgbaIndexes;
-}
-
-function seamRemoveOrAdd(seam) {
-  img.loadPixels();
-
-  shouldRemoveSeam = frameCount % 2 == 0;
-  if (shouldRemoveSeam) {
-    newPixelArray = removeSeam(seam, img.pixels);
-    img = createImage(img.width-1, img.height);
-  } else {
-    newPixelArray = addSeam(seam, img.pixels);
-    img = createImage(img.width+1, img.height);
-  }
-
-  img.loadPixels(newPixelArray);
-  for(var i=0;i<newPixelArray.length;i++)  {
-      img.pixels[i] = newPixelArray[i];
-  }
-  
-  img.updatePixels();
-}
-
-function removeSeam(seam, pixels) {
-    for (let i = 0; i < seam.length; i+=4) {
-        let dropIndex = seam[i];
-        let nextDrop = seam[i + 4];
-        pixels.copyWithin(dropIndex - i, dropIndex+4, nextDrop);
+  step(random = Math.random) {
+    let horizontal = random() > 0.5;
+    // Always leave at least one row and one column.
+    if (!this.adding && (horizontal ? this.height : this.width) === 1) {
+      horizontal = !horizontal;
     }
 
-    return pixels.subarray(0, pixels.length - seam.length);
-}
+    const length = horizontal ? this.width : this.height;
+    const limit = horizontal ? this.height : this.width;
+    let position = Math.floor(random() * limit);
+    let seam = position;
+    for (let i = 0; i < length; i++) {
+      if (horizontal) {
+        this.shiftColumn(i, seam);
+      } else {
+        this.shiftRow(i, seam);
+      }
 
-function addSeam(seam, pixels) {
-  var newPixelArray = new Uint8ClampedArray(seam.length + pixels.length);
-  var index = 0;
-  var max = pixels.length;
-  var c = 0;
-  for(var i=0;i<max;i+=4) {
-    newPixelArray[c++] = pixels[i];
-    newPixelArray[c++] = pixels[i+1];
-    newPixelArray[c++] = pixels[i+2];
-    newPixelArray[c++] = 255;
-    if (i === seam[index]) {
-      newPixelArray[c++] = pixels[i];
-      newPixelArray[c++] = pixels[i+1];
-      newPixelArray[c++] = pixels[i+2];
-      newPixelArray[c++] = 255;
-      index+=4;
+      // Keep the original random walk, clamping only the sampled position.
+      const direction = random();
+      if (direction <= 0.33333) position--;
+      if (direction >= 0.66666) position++;
+      seam = Math.min(limit - 1, Math.max(1, position));
+    }
+
+    const delta = this.adding ? 1 : -1;
+    if (horizontal) this.height += delta;
+    else this.width += delta;
+    this.adding = !this.adding;
+  }
+
+  shiftRow(y, x) {
+    const start = y * this.stride;
+    const at = start + x;
+    if (this.adding) {
+      this.pixels.copyWithin(at + 1, at, start + this.width);
+    } else {
+      this.pixels.copyWithin(at, at + 1, start + this.width);
     }
   }
 
-  return newPixelArray;
-}
-
-function swapSeam(seam, pixels) {
-  var newPixelArray = new Uint8ClampedArray(seam.length + pixels.length);
-  var index = 0;
-  var max = pixels.length;
-  var c = 0;
-  for(var i=0;i<max;i+=4) {
-    newPixelArray[c++] = pixels[i];
-    newPixelArray[c++] = pixels[i+1];
-    newPixelArray[c++] = pixels[i+2];
-    newPixelArray[c++] = 255;
-    if (i === seam[index]) {
-      newPixelArray[c++] = pixels[i];
-      newPixelArray[c++] = pixels[i+1];
-      newPixelArray[c++] = pixels[i+2];
-      newPixelArray[c++] = 255;
-      index+=4;
+  shiftColumn(x, y) {
+    const { pixels, stride } = this;
+    const at = y * stride + x;
+    const end = this.height * stride + x;
+    // Copy from the bottom when inserting so we don't overwrite unread pixels.
+    if (this.adding) {
+      for (let i = end; i > at; i -= stride) pixels[i] = pixels[i - stride];
+    } else {
+      for (let i = at; i < end - stride; i += stride) pixels[i] = pixels[i + stride];
     }
   }
-
-  return newPixelArray;
 }
