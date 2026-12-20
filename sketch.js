@@ -1,4 +1,5 @@
 import { SeamAdder } from './seamAdder.js';
+import { createStepper } from './animation.js';
 
 const portrait = new Image();
 portrait.onload = () => {
@@ -18,14 +19,15 @@ portrait.onload = () => {
   // Move each RGBA pixel as one value, sharing the ImageData storage.
   const pixels = new Uint32Array(frame.data.buffer);
   const image = new SeamAdder(width, height, pixels, frame.width);
+  const advance = createStepper(image, new URLSearchParams(location.search).get('speed'));
 
-  function draw() {
+  function draw(timestamp) {
+    advance(timestamp);
     context.putImageData(frame, 0, 0, 0, 0, image.width, image.height);
     display.drawImage(buffer, 0, 0, image.width, image.height, 0, 0, width, height);
-    image.step();
     requestAnimationFrame(draw);
   }
 
-  draw();
+  requestAnimationFrame(draw);
 };
 portrait.src = 'assets/pearlEarring.jpg';
